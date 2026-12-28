@@ -121,6 +121,16 @@ const getProductShares = (principal, monthKey) => {
   return productShareCache[cacheKey];
 };
 
+// Dummy MDR & Selisih Kurs per bulan, relatif terhadap Interchange Income (belum ada data asli)
+const incomeFactorCache = {};
+const getIncomeFactors = (principal, monthKey) => {
+  const cacheKey = `${principal}-${monthKey}`;
+  if (!incomeFactorCache[cacheKey]) {
+    incomeFactorCache[cacheKey] = { mdr: 0.25 + Math.random() * 0.15, kurs: 0.3 + Math.random() * 0.2 };
+  }
+  return incomeFactorCache[cacheKey];
+};
+
 // Insentif harian = 10% dari total Cost (Interchange Fee + Service Fee) di tanggal yang sama
 const buildIncentiveItems = (principal) => {
   const byDate = new Map();
@@ -140,8 +150,10 @@ const buildSectionItems = (principal) => ({
     return { ...item, value: item.cost, ...Object.fromEntries(SERVICE_FEE_PRODUCTS[principal].map(p => [p.key, item.cost * shares[p.key]])) };
   }),
   // --- Income ---
-  incentive: buildIncentiveItems(principal),
   interchangeIncome: CHART_DB[principal].interchange.map(item => ({ ...item, value: item.income })),
+  incomeMdr: CHART_DB[principal].interchange.map(item => ({ ...item, value: item.income * getIncomeFactors(principal, item.monthKey).mdr })),
+  incomeKurs: CHART_DB[principal].interchange.map(item => ({ ...item, value: item.income * getIncomeFactors(principal, item.monthKey).kurs })),
+  incentive: buildIncentiveItems(principal),
 });
 const SECTION_DB = Object.fromEntries(CHART_PRINCIPALS.map(p => [p, buildSectionItems(p)]));
 
@@ -156,8 +168,11 @@ const COST_SECTIONS = [
   { key: 'serviceFee', title: 'Service Fee', stacks: SERVICE_FEE_PRODUCTS, threshold: { Visa: 40e9, Mastercard: 80e9 } },
 ];
 const INCOME_SECTIONS = [
-  // 2 grid per principal: Interchange Fee & ATM, Insentif. Income tidak memakai threshold.
+  // Urutan grid: Interchange Fee & ATM, MDR, Selisih Kurs, Insentif. Income tidak memakai threshold.
+  // (MDR & Selisih Kurs masih dummy, relatif terhadap Interchange Income)
   { key: 'interchangeIncome', title: 'Interchange Fee & ATM', isIncome: true },
+  { key: 'incomeMdr', title: 'MDR', isIncome: true },
+  { key: 'incomeKurs', title: 'Selisih Kurs', isIncome: true },
   { key: 'incentive', title: 'Insentif', isIncome: true, metricLabel: 'Insentif' },
 ];
 // All = semua grid (Cost lalu Income)
@@ -248,7 +263,7 @@ const SimpleTooltip = ({ active, payload, label, metricLabel, stacks, ratioLabel
   );
 };
 
-// Grid Interchange / Service Fee (Cost) atau Interchange Fee & ATM / Insentif (Income):
+// Grid Interchange / Service Fee (Cost) atau Interchange Fee & ATM / MDR / Selisih Kurs / Insentif (Income):
 // bar = amount, line = % terhadap Sales Volume
 const SimpleFeeChart = ({ principal, section, chartFilters }) => {
   // Label & arah warna mengikuti jenis grid (bukan filter), supaya benar saat Category = All

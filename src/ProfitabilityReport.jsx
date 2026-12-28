@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { capPct } from './chartAxis';
+import { capPct, INCENTIVE_RATE } from './chartAxis';
 import { QUARTERS, MONTH_RANGES, SHOW_OPTIONS, TYPE_OPTIONS, buildPeriod, autoComparators } from './reportPeriod';
 import { formatAmount, formatPct, signed, CARD, CARD_TITLE } from './reportFormat';
 import { FieldSelect, InfoRow } from './ReportFields';
@@ -47,7 +47,7 @@ const aggregate = (db, { principal, product, start, end }) => {
     b.kurs += item.incomeKurs;
     b.serviceFee += item.costService;
     b.icFee += item.costInterchange;
-    b.incentive += item.principalCost * 0.1; // Incentive Principal = 10% dari Cost (sama dengan chart Dashboard)
+    b.incentive += item.principalCost * INCENTIVE_RATE; // Incentive Principal = 10% dari Cost (sama dengan chart Dashboard)
     res.days.add(item.date);
   });
   const total = emptyBucket();
@@ -72,7 +72,9 @@ const ROWS = [
   { label: 'Income', key: 'income', bold: true },
   { label: 'a. Interchange Fee & ATM', key: 'interchange' },
   { label: 'b. MDR', key: 'mdr' },
-  { label: 'c. Kurs', key: 'kurs' },
+  { label: 'c. Selisih Kurs', key: 'kurs' },
+  // Hanya ditampilkan: tidak ikut dijumlah ke Income, karena sudah dihitung di Net Profit/Loss (with incentive)
+  { label: 'd. Insentif (di luar total)', key: 'incentive' },
   { label: 'Income to Volume', key: 'incomeToVol', pct: true },
   { label: 'Cost', key: 'cost', bold: true },
   { label: 'a. Service Fee', key: 'serviceFee' },
@@ -182,7 +184,7 @@ const ProfitabilityReport = ({ db, sel, onChange }) => {
                   return <td key={r} className={`py-2 px-3 text-right ${weight} ${valueClass(row, v)} ${j === 0 ? 'border-l border-slate-100' : ''}`}>{renderVal(row, v)}</td>;
                 });
                 return (
-                  <tr key={row.key} className={`transition-colors hover:bg-slate-50/60 ${row.bold ? 'bg-white' : ''}`}>
+                  <tr key={row.label} className={`transition-colors hover:bg-slate-50/60 ${row.bold ? 'bg-white' : ''}`}>
                     <td className={`py-2 px-3 ${row.bold ? 'font-bold text-slate-800' : sub ? 'pl-6 text-slate-500' : 'text-slate-500 italic'}`}>{row.label}</td>
                     {renderGroup(mainData)}
                     {compData.map((cd, i) => {

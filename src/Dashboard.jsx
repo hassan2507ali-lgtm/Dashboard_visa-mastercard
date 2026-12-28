@@ -16,7 +16,7 @@ import {
 import ProfitabilityReport from './ProfitabilityReport';
 import { applyVisaExcelData } from './visaPrincipalData';
 import { defaultReportSel, periodEndMonth, MONTHS, QUARTERS } from './reportPeriod';
-import { AXIS_INTERVALS, buildPctTicks, buildAmountTicksBelowLine, formatPctTick, yAxisBase, niceStep, capPct } from './chartAxis';
+import { AXIS_INTERVALS, buildPctTicks, buildAmountTicksBelowLine, formatPctTick, yAxisBase, niceStep, capPct, INCENTIVE_RATE } from './chartAxis';
 
 // IMPORT GAMBAR LOGO
 import LogoMandiri from  './danatara.png';
@@ -35,8 +35,6 @@ const METRIC_LIST = [
 
 // Warna chart P/L: bar Profit (hijau), Loss (merah), line %Margin with incentive (biru) & without incentive (abu)
 const PL_COLORS = { profit: '#22c55e', loss: '#ef4444', line: '#3b82f6', lineNoInc: '#94a3b8', barInc: '#cbd5e1' };
-// Incentive Principal = 10% dari Cost (sama dengan Laporan Profitabilitas)
-const INCENTIVE_RATE = 0.1;
 // Rincian line % Margin di chart P/L (urutan = urutan di tooltip)
 const PL_LINES = [
   { key: 'marginIncLine', label: 'With Incentive', color: PL_COLORS.line },
@@ -49,7 +47,7 @@ const STACK_CONFIG = {
   income: [
     { field: 'incomeInterchange', label: 'Interchange Fee & ATM', color: 2 },
     { field: 'incomeMdr', label: 'MDR', color: 1 },
-    { field: 'incomeKurs', label: 'Kurs', color: 0 },
+    { field: 'incomeKurs', label: 'Selisih Kurs', color: 0 },
   ],
   cost: [
     { field: 'costService', label: 'Service Fee', color: 2 },
@@ -57,9 +55,11 @@ const STACK_CONFIG = {
   ],
 };
 // Urutan tumpukan bar dari bawah ke atas (legend tetap mengikuti STACK_CONFIG).
-// Income: Kurs (layer 1, bawah) -> MDR (layer 2) -> Interchange Fee & ATM (layer 3, atas)
+// Income: Selisih Kurs (layer 1, bawah) -> MDR (layer 2) -> Interchange Fee & ATM (layer 3) -> Insentif (atas)
+// Insentif ditumpuk di atas Income tapi tidak ikut dihitung dalam total & rasio Income (P/L punya versi with incentive sendiri)
+const INCENTIVE_BAR = { field: 'incentive', label: 'Insentif', fill: '#94a3b8' };
 const STACK_FROM_BOTTOM = {
-  income: [...STACK_CONFIG.income].reverse(),
+  income: [...[...STACK_CONFIG.income].reverse(), INCENTIVE_BAR],
   cost: STACK_CONFIG.cost,
 };
 const STACK_FIELDS =[...STACK_CONFIG.income, ...STACK_CONFIG.cost].map(c => c.field);
@@ -72,7 +72,7 @@ STACK_COLORS.Mastercard = STACK_COLORS.Visa;
 const PL_LEGEND = ['Profit', 'Loss', ...PL_LINES.map(l => l.label)];
 const SV_LEGEND = ['Domestic', 'International', 'International %'];
 const legendOrder = (metricKey) => {
-  const names = metricKey === 'margin' ? PL_LEGEND : metricKey === 'salesVolume' ? SV_LEGEND : STACK_CONFIG[metricKey].map(c => c.label);
+  const names = metricKey === 'margin' ? PL_LEGEND : metricKey === 'salesVolume' ? SV_LEGEND : [...STACK_CONFIG[metricKey], INCENTIVE_BAR].map(c => c.label);
   return (item) => { const i = names.indexOf(item.value); return i === -1 ? names.length : i; };
 };
 
@@ -355,6 +355,7 @@ const Dashboard = () => {
           cost: Number(d.cost.toFixed(2)),
           margin: Number((d.income - d.cost).toFixed(2)),
           ...Object.fromEntries(STACK_FIELDS.map(f => [f, Number(d[f].toFixed(2))])),
+          incentive: Number((d.cost * INCENTIVE_RATE).toFixed(2)),
           // Rasio terhadap Sales Volume (%) -> dipakai line chart Income / Cost / Margin
           // Rasio dibatasi maks 3%
           incomeRatio: d.salesVolume ? capPct(Number(((d.income / d.salesVolume) * 100).toFixed(2))) : 0,
@@ -451,6 +452,13 @@ const Dashboard = () => {
             <span className="font-semibold text-slate-700">{formatValue(row[c.field])}</span>
           </div>
         ))}
+        {metricKey === 'income' && (
+          <div className="flex items-center gap-2">
+            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: INCENTIVE_BAR.fill }}></div>
+            <span className="text-slate-600 font-medium">{INCENTIVE_BAR.label}:</span>
+            <span className="font-bold text-slate-800">{formatValue(row.incentive)}</span>
+          </div>
+        )}
         {ratioLines ? (
           <>
             <div className="flex items-center gap-2">
@@ -642,7 +650,7 @@ const Dashboard = () => {
                       const lineLo = lineVals.length ? Math.min(...lineVals) : 0;
                       const lineHi = lineVals.length ? Math.max(...lineVals) : 100;
                       const pctTicks = buildPctTicks(lineLo, lineHi);
-                      const amtTicks = buildAmountTicksBelowLine(data.map(d => d[metric.key]), lineVals, pctTicks);
+                      const amtTicks = buildAmountTicksBelowLine(data.map(d => d[metric.key] + (metric.key === 'income' ? d.incentive : 0)), lineVals, pctTicks);
                       const ratioColor = SV_COLORS[principalName].line;
                       const leftAxisProps = { ...yAxisBase, tick: { fontSize: 10, fill: '#64748b' }, width: 46, domain: [0, amtTicks[AXIS_INTERVALS]], ticks: amtTicks, tickFormatter: axisFormatter(metricUnit(metric.key)) };
                       const rightAxisProps = { ...yAxisBase, orientation: 'right', tick: { fontSize: 10, fill: ratioColor, fontWeight: 600 }, width: 44, domain: [pctTicks[0], pctTicks[AXIS_INTERVALS]], ticks: pctTicks, tickFormatter: formatPctTick };
@@ -738,7 +746,7 @@ const Dashboard = () => {
                                     <>
                                       <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} itemSorter={legendOrder(metric.key)} />
                                       {STACK_FROM_BOTTOM[metric.key].map((c, i, arr) => (
-                                        <Bar key={c.field} yAxisId="val" dataKey={c.field} name={c.label} stackId={metric.key} fill={STACK_COLORS[principalName][c.color]} radius={i === arr.length - 1 ? [3, 3, 0, 0] : 0} />
+                                        <Bar key={c.field} yAxisId="val" dataKey={c.field} name={c.label} stackId={metric.key} fill={c.fill ?? STACK_COLORS[principalName][c.color]} radius={i === arr.length - 1 ? [3, 3, 0, 0] : 0} />
                                       ))}
                                     </>
                                   ) : (

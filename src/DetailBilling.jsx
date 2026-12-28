@@ -30,10 +30,12 @@ const tanggalSortValue = (r) => (MONTH_ORDER[r.month] || 0) * 100 + (parseInt(r.
 
 // ==========================================
 // KONFIGURASI KOLOM TABEL (urutan tampil di layar)
-// Utama: Principal, Type, Region, Key (Billing Line + ICA + Tier Event), Rate, Unit, Amount, Description, Group, Tanggal
+// Utama: Tanggal, Principal, Type, Region, Key (Billing Line + ICA + Tier Event), Rate, Unit, Amount, Description, Group
 // key = field data untuk filter & sort header (ala Excel); number = kolom angka
 // ==========================================
 const TABLE_COLUMNS = [
+  // Filter Tanggal per bulan (pengganti filter Start / End Periode)
+  { key: 'tanggal', header: 'TANGGAL', filterValue: r => r.month, filterOrder: m => MONTH_ORDER[m] || 0, sortValue: tanggalSortValue, className: 'py-4 px-5 text-[13px] font-medium text-slate-500 whitespace-nowrap', render: r => r.tanggal },
   { key: 'principal', header: 'PRINCIPAL', className: 'py-4 px-5 text-[13px] font-bold text-slate-800', render: r => r.principal },
   { key: 'jenisTransaksi', header: 'TYPE', className: 'py-4 px-5', render: r => (
     <span className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold tracking-wide uppercase whitespace-nowrap ${getBadgeType(r.jenisTransaksi)}`}>{r.jenisTransaksi}</span>
@@ -47,8 +49,6 @@ const TABLE_COLUMNS = [
   { key: 'total', number: true, header: 'AMOUNT', right: true, className: 'py-4 px-5 text-[13px] font-bold text-slate-800 text-right', render: r => formatDecimal(r.total) },
   { key: 'description', header: 'DESCRIPTION', className: 'py-4 px-5 text-[13px] font-medium text-slate-500 max-w-[200px] truncate', render: r => <span title={r.description}>{r.description}</span> },
   { key: 'group', header: 'GROUP', className: 'py-4 px-5 text-[13px] font-bold', render: r => <span className={r.group.includes('Debit') ? 'text-blue-600' : 'text-slate-600'}>{r.group}</span> },
-  // Filter Tanggal per bulan (pengganti filter Start / End Periode)
-  { key: 'tanggal', header: 'TANGGAL', filterValue: r => r.month, filterOrder: m => MONTH_ORDER[m] || 0, sortValue: tanggalSortValue, className: 'py-4 px-5 text-[13px] font-medium text-slate-500', render: r => r.tanggal },
 ];
 const COLUMN_BY_KEY = Object.fromEntries(TABLE_COLUMNS.map(c => [c.key, c]));
 
@@ -156,9 +156,9 @@ const DetailBilling = () => {
   // DOWNLOAD DATA TABEL SESUAI FILTER (CSV / XLSX) — nilai mentah, bukan teks yang sudah diformat
   // ==========================================
   const EXPORT_FIELDS = [
-    ['Principal', 'principal'], ['Type', 'jenisTransaksi'], ['Region', 'region'], ['Key', 'key'],
+    ['Tanggal', 'tanggal'], ['Principal', 'principal'], ['Type', 'jenisTransaksi'], ['Region', 'region'], ['Key', 'key'],
     ['Rate', 'rate'], ['Unit', 'unit'], ['Amount', 'total'], ['Description', 'description'],
-    ['Group', 'group'], ['Tanggal', 'tanggal'],
+    ['Group', 'group'],
   ];
   const handleDownload = (format) => {
     setIsDownloadOpen(false);

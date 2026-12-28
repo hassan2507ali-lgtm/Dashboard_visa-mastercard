@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   Line, Bar, ComposedChart, XAxis, YAxis, CartesianGrid,
-  Tooltip as RechartsTooltip, ResponsiveContainer, ReferenceLine
+  Tooltip as RechartsTooltip, ResponsiveContainer, ReferenceLine, Legend
 } from 'recharts';
 import { MERCHANT_DB, MERCHANTS, OFFICIAL_MERCHANTS, SEGMENTS, MERCHANT_SEGMENTS, MCC_LIST } from './merchantData';
-import { MONTHS_SHORT, buildPeriod, defaultReportSel } from './reportPeriod';
+import { MONTHS, MONTHS_SHORT, buildPeriod, defaultReportSel } from './reportPeriod';
 import { formatAmount, formatPct, CARD, CARD_TITLE } from './reportFormat';
 import { FieldSelect, FieldMultiSelect, InfoRow } from './ReportFields';
 import { niceStep, yAxisBase } from './chartAxis';
@@ -81,18 +81,23 @@ const renderVal = (row, v) => (row.pct ? formatPct(v) : formatAmount(v));
 // ==========================================
 // CHART P/L PER SEGMEN
 // ==========================================
-const PL_COLORS = { profit: '#22c55e', loss: '#ef4444', trx: '#1e3a8a' };
+const PL_COLORS = { profit: '#22c55e', loss: '#ef4444', withFunding: '#3b82f6', withoutFunding: '#94a3b8' };
+const PL_LEGEND = ['Profit', 'Loss', 'With Funding', 'Without Funding'];
 
-// Data chart: akumulasi berjalan per bulan (Jan s.d. bulan tersebut)
+// Data chart per bulan. Bar = PnL Final, garis = % margin dengan / tanpa Funding (0% saat loss, sama dengan Dashboard)
 const buildTrend = (items) => MONTHS_SHORT.map((name, i) => {
-  const b = sumItems(items.filter(d => Number(d.date.slice(5, 7)) - 1 <= i));
+  const b = sumItems(items.filter(d => Number(d.date.slice(5, 7)) - 1 === i));
+  const marginLine = (v) => (b.salesVolume ? Math.max(0, (v / b.salesVolume) * 100) : 0);
   return {
     ...b,
     name,
     profit: b.pnlFinal >= 0 ? b.pnlFinal : null,
     loss: b.pnlFinal < 0 ? b.pnlFinal : null,
+    withFunding: marginLine(b.pnlFinal),
+    withoutFunding: marginLine(b.pnlTrx),
   };
 });
+const pctChange = (value, base) => (base ? ((value - base) / Math.abs(base)) * 100 : null);
 
 const buildTicks = (values) => {
   const lo = Math.min(0, ...values);
@@ -122,27 +127,51 @@ const PnlTooltip = ({ active, payload, label }) => {
   );
 };
 
-const PnlChart = ({ title, data, summary, periodLabel }) => {
-  const ticks = buildTicks(data.flatMap(d => [d.pnlFinal, d.pnlTrx]));
+const PnlChart = ({ title, data, prevYearData }) => {
+  const ticks = buildTicks(data.map(d => d.pnlFinal));
+  const lo = ticks[0];
+  const hi = ticks[ticks.length - 1];
+  // Sumbu % tersembunyi, garis nol sejajar dengan sumbu nominal
+  const pctTop = Math.max(0.01, ...data.map(d => Math.max(d.withFunding, d.withoutFunding))) * 1.1;
+  const pctDomain = hi > 0 ? [(pctTop * lo) / hi, pctTop] : [-pctTop, 0];
+  // Angka utama = bulan terakhir, dibanding bulan sebelumnya & bulan yang sama tahun lalu
+  const last = data[data.length - 1];
+  const changes = [
+    { label: 'YoY', pct: pctChange(last.pnlFinal, prevYearData[data.length - 1].pnlFinal) },
+    { label: 'MoM', pct: pctChange(last.pnlFinal, data[data.length - 2].pnlFinal) },
+  ].filter(c => c.pct !== null);
   return (
-    <div className={`${CARD} flex flex-col h-[280px] min-w-0`}>
-      <p className="text-[13px] font-bold text-slate-700">{title}</p>
-      <div className="flex items-baseline gap-1.5 mt-1">
-        <p className={`text-[20px] font-bold leading-tight whitespace-nowrap ${summary.pnlFinal < 0 ? 'text-rose-600' : 'text-[#0f172a]'}`}>{formatAmount(summary.pnlFinal)}</p>
-        <span className="text-[12px] font-semibold text-slate-500 whitespace-nowrap">{formatPct(summary.marginFinal)}</span>
+    <div className={`${CARD} flex flex-col h-[320px] min-w-0`}>
+      <div className="flex justify-between items-start gap-2">
+        <p className="text-[13px] font-bold text-slate-700">{title}</p>
+        <div className="flex gap-3 text-right shrink-0">
+          {changes.map(c => (
+            <div key={c.label}>
+              <p className={`text-[12px] font-bold whitespace-nowrap ${c.pct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>{c.pct >= 0 ? '▲' : '▼'} {Math.abs(c.pct).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%</p>
+              <p className="text-[10px] text-slate-400">{c.label}</p>
+            </div>
+          ))}
+        </div>
       </div>
-      <p className="text-[10px] text-slate-400">PnL Final · {periodLabel}</p>
+      <div className="flex items-baseline gap-1.5">
+        <p className={`text-[20px] font-bold leading-tight whitespace-nowrap ${last.pnlFinal < 0 ? 'text-rose-600' : 'text-[#0f172a]'}`}>{last.pnlFinal < 0 ? '-' : ''}Rp {formatAmount(Math.abs(last.pnlFinal))}</p>
+        <span className="text-[12px] font-semibold text-amber-500 whitespace-nowrap">{formatPct(last.marginFinal)}</span>
+      </div>
+      <p className="text-[10px] text-slate-400">{MONTHS[data.length - 1]} {YEAR}</p>
       <div className="flex-1 min-h-0 w-full mt-3">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} stackOffset="sign" margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+            <CartesianGrid yAxisId="val" strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
             <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#64748b' }} dy={5} interval="preserveStartEnd" />
-            <YAxis {...yAxisBase} tickMargin={4} width={52} tick={{ fontSize: 10, fill: '#64748b' }} domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tickFormatter={formatTick} />
+            <YAxis yAxisId="val" {...yAxisBase} tickMargin={4} width={52} tick={{ fontSize: 10, fill: '#64748b' }} domain={[lo, hi]} ticks={ticks} tickFormatter={formatTick} />
+            <YAxis yAxisId="pct" orientation="right" hide domain={pctDomain} allowDataOverflow />
             <RechartsTooltip content={<PnlTooltip />} cursor={{ fill: '#f8fafc' }} />
-            <ReferenceLine y={0} stroke="#0f172a" strokeWidth={1.5} />
-            <Bar dataKey="profit" stackId="pl" fill={PL_COLORS.profit} radius={[3, 3, 0, 0]} maxBarSize={40} />
-            <Bar dataKey="loss" stackId="pl" fill={PL_COLORS.loss} radius={[0, 0, 3, 3]} maxBarSize={40} />
-            <Line type="linear" dataKey="pnlTrx" stroke={PL_COLORS.trx} strokeWidth={2} dot={{ r: 2, fill: PL_COLORS.trx, strokeWidth: 0 }} activeDot={{ r: 4 }} />
+            <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} itemSorter={(item) => PL_LEGEND.indexOf(item.value)} />
+            <ReferenceLine yAxisId="val" y={0} stroke="#0f172a" strokeWidth={1.5} />
+            <Bar yAxisId="val" dataKey="profit" name="Profit" stackId="pl" fill={PL_COLORS.profit} radius={[3, 3, 0, 0]} maxBarSize={40} />
+            <Bar yAxisId="val" dataKey="loss" name="Loss" stackId="pl" fill={PL_COLORS.loss} radius={[0, 0, 3, 3]} maxBarSize={40} />
+            <Line yAxisId="pct" type="linear" dataKey="withoutFunding" name="Without Funding" stroke={PL_COLORS.withoutFunding} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+            <Line yAxisId="pct" type="linear" dataKey="withFunding" name="With Funding" stroke={PL_COLORS.withFunding} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -157,16 +186,21 @@ const TH = 'py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-
 // Jumlah kolom chart mengikuti jumlah segmen yang dipilih
 const CHART_GRID = { 1: '', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-2 xl:grid-cols-3', 4: 'sm:grid-cols-2 xl:grid-cols-4' };
 const TOTAL_COL = 'bg-blue-50/50 border-l border-slate-200/80';
+const ROWS_PER_PAGE = 20; // baris per halaman di Detail Merchant
+const PAGE_BTN = 'flex items-center gap-1 px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] font-bold text-slate-600 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all';
 const GROUP_LINE = 'border-l border-slate-200/80';
 
 const MerchantReport = ({ showDetail, detailRef }) => {
   const [sel, setSel] = useState({ merchant: 'All', segments: [], segmen: [], mcc: [] });
   const [search, setSearch] = useState('');
-  const set = (key) => (v) => setSel(s => ({ ...s, [key]: v }));
+  const [page, setPage] = useState(1);
+  // Setiap filter berubah, Detail Merchant kembali ke halaman 1
+  const changeSel = (update) => { setSel(update); setPage(1); };
+  const set = (key) => (v) => changeSel(s => ({ ...s, [key]: v }));
 
   const available = availableFor(sel.merchant);
   // Ganti merchant: pilihan Segmen / MCC yang tidak dimiliki merchant itu dilepas
-  const setMerchant = (merchant) => setSel(s => {
+  const setMerchant = (merchant) => changeSel(s => {
     const next = availableFor(merchant);
     return { ...s, merchant, segmen: s.segmen.filter(v => next.segmen.includes(v)), mcc: s.mcc.filter(v => next.mcc.includes(v)) };
   });
@@ -187,7 +221,10 @@ const MerchantReport = ({ showDetail, detailRef }) => {
     current.forEach(d => { if (!byMid.has(d.mid)) byMid.set(d.mid, []); byMid.get(d.mid).push(d); });
     return {
       mainData: sumBySegment(current, shown),
-      charts: shown.map(s => ({ ...s, data: buildTrend(current.filter(d => d.segment === s.key)) })),
+      charts: shown.map(s => {
+        const ofYear = (year) => buildTrend(db.filter(d => d.segment === s.key && d.date.startsWith(year)));
+        return { ...s, data: ofYear(YEAR), prevYearData: ofYear(String(Number(YEAR) - 1)) };
+      }),
       details: [...byMid].map(([mid, items]) => ({ ...MID_TO_MERCHANT.get(mid), data: sumBySegment(items, shown) }))
         .sort((a, b) => b.data.Total.pnlFinal - a.data.Total.pnlFinal),
       midCount: byMid.size,
@@ -198,11 +235,14 @@ const MerchantReport = ({ showDetail, detailRef }) => {
   const visibleDetails = q
     ? details.filter(m => [m.merNm, m.official, m.mid, m.cifNo, m.norek].some(v => v.toLowerCase().includes(q)))
     : details;
+  const totalPages = Math.max(1, Math.ceil(visibleDetails.length / ROWS_PER_PAGE));
+  const startIndex = (page - 1) * ROWS_PER_PAGE;
+  const pageDetails = visibleDetails.slice(startIndex, startIndex + ROWS_PER_PAGE);
 
   return (
     <section className="flex flex-col gap-4 pb-10">
       <div>
-        <h3 className="font-bold text-[#0f172a] tracking-tight text-[15px]">Laporan Profitabilitas Merchant</h3>
+        <h3 className="font-bold text-[#0f172a] tracking-tight text-[15px]">Merchant</h3>
         <p className="text-[12px] text-slate-500 mt-0.5">
           {sel.merchant === 'All' ? 'Semua merchant' : sel.merchant} – {sel.segments.length === 0 ? 'Semua kategori' : segments.map(s => s.label).join(', ')}
           {sel.segmen.length > 0 && ` – ${sel.segmen.join(', ')}`}{sel.mcc.length > 0 && ` – ${sel.mcc.join(', ')}`} · {PERIOD.label}
@@ -235,16 +275,9 @@ const MerchantReport = ({ showDetail, detailRef }) => {
 
       {/* Visual P/L per segmen */}
       <div className="mt-2">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-3">
-          <h3 className="font-bold text-[#0f172a] tracking-tight text-[15px]">P/L per Kategori</h3>
-          <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: PL_COLORS.profit }}></span>PnL Final (profit)</span>
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: PL_COLORS.loss }}></span>PnL Final (loss)</span>
-            <span className="flex items-center gap-1.5"><span className="w-4 h-0.5" style={{ backgroundColor: PL_COLORS.trx }}></span>PnL Transaction</span>
-          </div>
-        </div>
+        <h3 className="font-bold text-[#0f172a] tracking-tight text-[15px] mb-3">P/L per Kategori</h3>
         <div className={`grid grid-cols-1 gap-4 ${CHART_GRID[charts.length]}`}>
-          {charts.map(c => <PnlChart key={c.key} title={c.label} data={c.data} summary={mainData[c.key]} periodLabel={PERIOD.label} />)}
+          {charts.map(c => <PnlChart key={c.key} title={c.label} data={c.data} prevYearData={c.prevYearData} />)}
         </div>
       </div>
 
@@ -288,7 +321,7 @@ const MerchantReport = ({ showDetail, detailRef }) => {
               <Search size={13} className="absolute left-2.5 text-slate-400 pointer-events-none" />
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 placeholder="Cari nama, MID, CIF, rekening"
                 aria-label="Cari merchant"
                 className="w-full pl-8 pr-2 py-1.5 border border-slate-200 rounded-lg text-[12px] text-slate-700 outline-none focus:border-blue-400"
@@ -308,7 +341,7 @@ const MerchantReport = ({ showDetail, detailRef }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibleDetails.map(m => (
+                {pageDetails.map(m => (
                   <tr key={m.mid} className="group hover:bg-slate-50">
                     <td className="py-2 px-3 font-bold text-slate-800 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-200/80">{m.merNm}</td>
                     {ID_COLUMNS.map(c => <td key={c.key} className="py-2 px-3 text-slate-600 whitespace-nowrap tabular-nums">{m[c.key]}</td>)}
@@ -321,6 +354,16 @@ const MerchantReport = ({ showDetail, detailRef }) => {
               </tbody>
             </table>
             {visibleDetails.length === 0 && <p className="p-8 text-center text-[13px] text-slate-400">Tidak ada merchant yang cocok.</p>}
+          </div>
+          <div className="flex flex-col sm:flex-row justify-between items-center px-4 py-3 border-t border-slate-100 gap-3">
+            <p className="text-[12px] text-slate-500 font-medium">
+              Showing <span className="font-bold text-slate-700">{visibleDetails.length > 0 ? startIndex + 1 : 0}</span> to <span className="font-bold text-slate-700">{startIndex + pageDetails.length}</span> of <span className="font-bold text-slate-700">{visibleDetails.length}</span> entries
+            </p>
+            <div className="flex items-center gap-2">
+              <button onClick={() => setPage(page - 1)} disabled={page === 1} className={PAGE_BTN}><ChevronLeft size={14} /> Previous</button>
+              <div className="px-3 py-1 text-[13px] font-bold text-slate-700 bg-slate-100 rounded-lg">{page} / {totalPages}</div>
+              <button onClick={() => setPage(page + 1)} disabled={page >= totalPages} className={PAGE_BTN}>Next <ChevronRight size={14} /></button>
+            </div>
           </div>
         </div>
       )}

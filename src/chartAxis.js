@@ -75,3 +75,6 @@ export const yAxisBase = { axisLine: false, tickLine: false, tickMargin: 8, inte
 // Semua persentase rasio (Income / Cost / Margin to Volume) dibatasi maks 3% (nilai negatif juga maks -3%)
 export const MAX_PCT = 3;
 export const capPct = (v) => Math.max(-MAX_PCT, Math.min(MAX_PCT, v));
+
+// Incentive Principal = 10% dari Cost (dipakai Main Dashboard, laporan EX & Performance Monitoring)
+export const INCENTIVE_RATE = 0.1;

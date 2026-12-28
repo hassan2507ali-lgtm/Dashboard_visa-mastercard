@@ -10,13 +10,21 @@ export const SEGMENTS = [
   { key: 'onUs', label: 'On Us' },
 ];
 
-// Rate contoh terhadap Sales Volume. On Us tidak lewat principal, jadi IRF & SF = 0
+// Rate biaya contoh terhadap Sales Volume
 const RATES = {
-  domCc: { share: 0.38, mdr: 0.0175, irf: 0.0142, sf: 0.0021 },
-  domQrisGpn: { share: 0.3, mdr: 0.0075, irf: 0.0052, sf: 0.0012 },
-  international: { share: 0.1, mdr: 0.0245, irf: 0.0195, sf: 0.0072 },
-  onUs: { share: 0.22, mdr: 0.004, irf: 0, sf: 0 },
+  domCc: { share: 0.38, irf: 0.0142, sf: 0.0021 },
+  domQrisGpn: { share: 0.3, irf: 0.0052, sf: 0.0012 },
+  international: { share: 0.1, irf: 0.0195, sf: 0.0072 },
+  onUs: { share: 0.22, irf: 0.005, sf: 0.0008 },
 };
+// Pola P/L contoh Jan..Des per kategori: positif = bulan profit, negatif = bulan loss
+const PL_PATTERN = {
+  domCc: [0.7, -0.5, 0.9, 0.4, -0.8, -0.4, 0.6, 1, -0.3, -0.9, 0.5, 0.8],
+  domQrisGpn: [-0.4, 0.8, 0.6, -0.7, 0.5, 0.9, -0.5, 0.4, 0.7, -0.6, -0.3, 1],
+  international: [-0.6, 0.4, -0.9, 0.7, -0.5, 0.8, -0.3, -0.8, 0.6, -0.4, 0.9, -0.7],
+  onUs: [0.5, 0.9, -0.6, 0.7, 0.4, -0.5, 0.8, -0.3, 0.6, 1, -0.7, 0.5],
+};
+const PL_SWING = 0.25; // besar naik turun P/L terhadap biaya (IRF + SF)
 
 // Atribut merchant untuk filter
 export const MERCHANT_SEGMENTS = ['Anchor', 'Retail', 'Strategic', 'Top Retail'];
@@ -37,11 +45,10 @@ const SOURCE = [
   ['Grand Indonesia', 'Top Retail', 1.4e11, [['GRAND INDONESIA', 'Others']]],
 ];
 
-// Merchant rekaan ("Contoh ...") untuk setiap kombinasi Segmen x MCC yang belum ada di SOURCE,
+// Merchant rekaan ("Contoh ..."): 2 MID untuk setiap kombinasi Segmen x MCC,
 // supaya semua pilihan filter punya data. Hapus bagian ini saat data asli sudah masuk.
-const hasCombo = (segmen, mcc) => SOURCE.some(([, seg, , names]) => seg === segmen && names.some(([, m]) => m === mcc));
 const FILLER = MERCHANT_SEGMENTS.map(segmen => {
-  const names = MCC_LIST.filter(mcc => !hasCombo(segmen, mcc)).map(mcc => [`CONTOH ${mcc} ${segmen}`.toUpperCase(), mcc]);
+  const names = MCC_LIST.flatMap(mcc => [1, 2].map(n => [`CONTOH ${mcc} ${segmen} ${n}`.toUpperCase(), mcc]));
   return [`Contoh ${segmen}`, segmen, names.length * 0.25e11, names];
 });
 const ALL_SOURCE = [...SOURCE, ...FILLER];
@@ -60,10 +67,8 @@ export const MERCHANTS = ALL_SOURCE.flatMap(([official, segmen, scale, names], o
 })));
 export const OFFICIAL_MERCHANTS = ALL_SOURCE.map(([official]) => official);
 
-// Contoh merchant dengan MDR khusus (lebih murah dari biaya IRF + SF) -> P/L merchant jadi loss
-const SPECIAL_MDR = { Shopee: 0.75, Blibli: 0.78, Hypermart: 0.72, 'Contoh Retail': 0.76 };
-// MDR naik turun antar bulan supaya ada bulan profit & bulan loss
-const mdrWave = (month) => 1 + 0.08 * Math.sin(month * 1.1 + 0.6);
+// Contoh merchant yang lebih sering loss (sisanya sedikit lebih sering profit)
+const LOSS_BIAS = { Shopee: -0.3, Blibli: -0.3, Hypermart: -0.3, 'Contoh Retail': -0.3 };
 
 const SEASONALITY = [0.88, 0.92, 1.08, 1.12, 0.97, 0.98, 1.02, 1.0, 0.97, 1.01, 1.05, 1.18];
 const YEARS = [2025, 2026];
@@ -80,15 +85,21 @@ export const MERCHANT_DB = MERCHANTS.flatMap(m => YEARS.flatMap(year => SEASONAL
   return SEGMENTS.map(({ key }) => {
     const r = RATES[key];
     const salesVolume = Math.round(m.scale * r.share * season * growth * rand(0.85, 1.15));
+    const irf = Math.round(salesVolume * r.irf * rand(0.95, 1.05));
+    const sf = Math.round(salesVolume * r.sf * rand(0.95, 1.05));
+    const funding = Math.round(salesVolume * rand(0.0004, 0.0016));
+    // Pola tahun sebelumnya digeser 5 bulan supaya YoY bervariasi
+    const pattern = PL_PATTERN[key][(month + (year === YEARS[0] ? 5 : 0)) % 12];
+    const pnlFinal = (irf + sf) * PL_SWING * (pattern + (LOSS_BIAS[m.official] ?? 0.05) + rand(-0.4, 0.4));
     return {
       mid: m.mid,
       date: `${year}-${String(month + 1).padStart(2, '0')}-01`,
       segment: key,
       salesVolume,
-      mdr: Math.round(salesVolume * r.mdr * (SPECIAL_MDR[m.official] ?? 1) * mdrWave(month) * rand(0.97, 1.03)),
-      irf: Math.round(salesVolume * r.irf * rand(0.92, 1.1)),
-      sf: Math.round(salesVolume * r.sf * rand(0.9, 1.1)),
-      funding: Math.round(salesVolume * rand(0.0004, 0.0016)),
+      mdr: Math.round(pnlFinal + irf + sf - funding), // MDR diturunkan dari target P/L contoh
+      irf,
+      sf,
+      funding,
     };
   });
 })));

@@ -14,7 +14,7 @@ import {
 import LogoDanantara from './mandiri.png';
 import LogoMandiri from './danatara.png';
 
-import { AXIS_INTERVALS, buildPctTicks, buildAmountTicksBelowLine, formatPctTick, yAxisBase, capPct } from './chartAxis';
+import { AXIS_INTERVALS, buildPctTicks, buildAmountTicksBelowLine, formatPctTick, yAxisBase, capPct, INCENTIVE_RATE } from './chartAxis';
 import { BILLING_HIGHLIGHTS, BILLING_SUMMARY, SUMMARY_STATUSES, TOP_BILLING_LIMIT } from './billingData';
 import { visaMonth } from './visaPrincipalData';
 
@@ -145,6 +145,16 @@ const getIncomeFactors = (principal, monthKey) => {
   return incomeFactorCache[cacheKey];
 };
 
+// Insentif harian = 10% dari total Cost (Interchange Fee + Service Fee) di tanggal yang sama
+const buildIncentiveItems = (principal) => {
+  const byDate = new Map();
+  [...CHART_DB[principal].interchange, ...CHART_DB[principal].serviceFee].forEach(item => {
+    const prev = byDate.get(item.dateString);
+    byDate.set(item.dateString, { ...(prev || item), value: (prev?.value || 0) + item.cost * INCENTIVE_RATE });
+  });
+  return [...byDate.values()];
+};
+
 // Data harian per grid. Setiap item: value (amount bar), salesVolume, + field komponen (untuk bar stacked)
 const buildSectionItems = (principal) => ({
   // --- Cost ---
@@ -154,6 +164,7 @@ const buildSectionItems = (principal) => ({
     return { ...item, value: item.cost, ...Object.fromEntries(SERVICE_FEE_PRODUCTS[principal].map(p => [p.key, item.cost * shares[p.key]])) };
   }),
   // --- Income ---
+  incentive: buildIncentiveItems(principal),
   interchangeIncome: CHART_DB[principal].interchange.map(item => ({ ...item, value: item.income })),
   totalIncome: CHART_DB[principal].interchange.map(item => {
     const f = getIncomeFactors(principal, item.monthKey);
@@ -171,8 +182,7 @@ const withIncomeComponents = (sections) => ({
 const SECTION_DB = Object.fromEntries(CHART_PRINCIPALS.map(p => [p, withIncomeComponents(buildSectionItems(p))]));
 
 // Threshold per grid (AMOUNT Rupiah per bulan, dibandingkan dengan bar amount) — DUMMY, silakan ganti sesuai ketentuan.
-// Cost  : batas MAKSIMAL (amount di atas threshold = melebihi batas).
-// Income: target MINIMAL (amount di bawah threshold = di bawah target).
+// Hanya untuk Cost: batas MAKSIMAL (amount di atas threshold = melebihi batas).
 // Accumulative: threshold ikut diakumulasi (threshold bulanan x jumlah bulan berjalan).
 const THRESHOLD_COLOR = '#ef4444';
 // Grid per Category. Visual sama (grid 1 = bar tunggal, grid 2 = bar stacked), hanya data & teks yang berganti.
@@ -182,11 +192,12 @@ const COST_SECTIONS = [
   { key: 'serviceFee', title: 'Service Fee', stacks: SERVICE_FEE_PRODUCTS, threshold: { Visa: 40e9, Mastercard: 80e9 } },
 ];
 const INCOME_SECTIONS = [
-  // 3 grid per principal: Interchange Fee & ATM, MDR, Selisih Kurs. Threshold Income = target MINIMAL (amount).
+  // 4 grid per principal: Interchange Fee & ATM, MDR, Selisih Kurs, Insentif. Income tidak memakai threshold.
   // (MDR & Selisih Kurs masih dummy, relatif terhadap Interchange Income)
-  { key: 'incomeInterchange', title: 'Interchange Fee & ATM', isIncome: true, threshold: { Visa: 35e9, Mastercard: 70e9 } },
-  { key: 'incomeMdr', title: 'MDR', isIncome: true, threshold: { Visa: 10e9, Mastercard: 22e9 } },
-  { key: 'incomeKurs', title: 'Selisih Kurs', isIncome: true, threshold: { Visa: 13e9, Mastercard: 28e9 } },
+  { key: 'incomeInterchange', title: 'Interchange Fee & ATM', isIncome: true },
+  { key: 'incomeMdr', title: 'MDR', isIncome: true },
+  { key: 'incomeKurs', title: 'Selisih Kurs', isIncome: true },
+  { key: 'incentive', title: 'Insentif', isIncome: true, metricLabel: 'Insentif' },
 ];
 // All = semua grid (Cost lalu Income)
 const SECTIONS_BY_VIEW = { All: [...COST_SECTIONS, ...INCOME_SECTIONS], Cost: COST_SECTIONS, Income: INCOME_SECTIONS };
@@ -235,7 +246,7 @@ const formatAxisAmount = (v) => {
 const RATIO_LINE_COLOR = { Visa: '#f59e0b', Mastercard: '#0f766e' };
 
 // Pop up: bar = amount (+ rincian komponen), line = % (Cost / SV atau Income / SV)
-const SimpleTooltip = ({ active, payload, label, metricLabel, stacks, ratioLabel, isIncome }) => {
+const SimpleTooltip = ({ active, payload, label, metricLabel, stacks, ratioLabel }) => {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0].payload;
   const barColor = stacks ? stacks[0].color : payload.find(p => p.dataKey === 'value')?.color;
@@ -266,9 +277,9 @@ const SimpleTooltip = ({ active, payload, label, metricLabel, stacks, ratioLabel
           <div className="w-2.5 border-t-2 border-dashed" style={{ borderColor: THRESHOLD_COLOR }}></div>
           <span className="text-slate-600 font-medium">Threshold:</span>
           <span className="font-bold text-slate-800">{formatCurrency(row.threshold)}</span>
-          {/* Cost di atas batas / Income di bawah target -> diberi tanda merah */}
-          {(isIncome ? row.value < row.threshold : row.value > row.threshold) && (
-            <span className="font-semibold" style={{ color: THRESHOLD_COLOR }}>{isIncome ? '(di bawah target)' : '(melebihi)'}</span>
+          {/* Di atas batas -> diberi tanda merah */}
+          {row.value > row.threshold && (
+            <span className="font-semibold" style={{ color: THRESHOLD_COLOR }}>(melebihi)</span>
           )}
         </div>
       )}
@@ -281,8 +292,8 @@ const SimpleTooltip = ({ active, payload, label, metricLabel, stacks, ratioLabel
 const SimpleFeeChart = ({ principal, section, chartFilters }) => {
   // Label & arah warna mengikuti jenis grid (bukan filter), supaya benar saat Category = All
   const isIncome = !!section.isIncome;
-  const metricLabel = isIncome ? 'Income' : 'Cost';
-  const ratioLabel = isIncome ? 'Income / SV' : 'Cost / SV';
+  const metricLabel = section.metricLabel ?? (isIncome ? 'Income' : 'Cost');
+  const ratioLabel = `${metricLabel} / SV`;
   const stacks = section.stacks ? section.stacks[principal] : null;
   const threshold = section.threshold ? section.threshold[principal] : null;
   const stacksFromBottom = stacks && section.stackFromBottom === 'reverse' ? [...stacks].reverse() : stacks;
@@ -413,7 +424,7 @@ const SimpleFeeChart = ({ principal, section, chartFilters }) => {
               <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#64748b' }} dy={5} interval="preserveStartEnd" />
               <YAxis yAxisId="amt" {...yAxisBase} tick={{ fontSize: 10, fill: '#64748b' }} width={52} domain={[0, amtTicks[AXIS_INTERVALS]]} ticks={amtTicks} tickFormatter={formatAxisAmount} />
               <YAxis yAxisId="pct" orientation="right" {...yAxisBase} tick={{ fontSize: 10, fill: ratioColor, fontWeight: 600 }} width={44} domain={[pctTicks[0], pctTicks[AXIS_INTERVALS]]} ticks={pctTicks} tickFormatter={formatPctTick} />
-              <Tooltip content={<SimpleTooltip metricLabel={isAccum ? `${metricLabel} (Accumulative)` : metricLabel} stacks={stacks} ratioLabel={ratioLabel} isIncome={isIncome} />} cursor={{ fill: '#f8fafc' }} />
+              <Tooltip content={<SimpleTooltip metricLabel={isAccum ? `${metricLabel} (Accumulative)` : metricLabel} stacks={stacks} ratioLabel={ratioLabel} />} cursor={{ fill: '#f8fafc' }} />
               {/* Urutan legend: komponen bar, line %, lalu Threshold paling akhir (default Recharts = abjad) */}
               <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} itemSorter={(item) => {
                 const order = legendItems.map(it => it.value);

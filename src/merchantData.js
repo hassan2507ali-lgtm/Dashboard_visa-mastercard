@@ -2,6 +2,7 @@
 // DATA CONTOH (DUMMY) PROFITABILITAS MERCHANT — semua angka, MID, CIF & rekening di sini fiktif.
 // Ganti MERCHANT_DB dengan data asli: 1 baris = 1 MID x 1 bulan x 1 segmen.
 // ==========================================
+// Kategori transaksi (filter Kategori & kolom tabel)
 export const SEGMENTS = [
   { key: 'domCc', label: 'DOM CC' },
   { key: 'domQrisGpn', label: 'DOM QRIS GPN' },
@@ -17,30 +18,50 @@ const RATES = {
   onUs: { share: 0.22, mdr: 0.004, irf: 0, sf: 0 },
 };
 
-// [official_merchant, skala SV per bulan (Rp), daftar mer_nm]
-const SOURCE = [
-  ['Tokopedia', 9.2e11, ['TOKOPEDIA MARKETPLACE', 'TOKOPEDIA DIGITAL']],
-  ['Shopee', 8.4e11, ['SHOPEE INDONESIA', 'SHOPEEFOOD']],
-  ['Traveloka', 4.6e11, ['TRAVELOKA FLIGHT', 'TRAVELOKA HOTEL']],
-  ['Blibli', 3.1e11, ['BLIBLI.COM']],
-  ['Indomaret', 5.2e11, ['INDOMARET PUSAT', 'INDOMARET POINT']],
-  ['Alfamart', 4.8e11, ['ALFAMART PUSAT', 'ALFAMIDI']],
-  ['Hypermart', 1.9e11, ['HYPERMART JAKARTA', 'HYPERMART SURABAYA']],
-  ['Grand Indonesia', 1.4e11, ['GRAND INDONESIA']],
+// Atribut merchant untuk filter
+export const MERCHANT_SEGMENTS = ['Anchor', 'Retail', 'Strategic', 'Top Retail'];
+export const MCC_LIST = [
+  'Education', 'Electronics', 'F&B', 'Fashion', 'Groceries', 'Health', 'Hobbies',
+  'Home', 'Hotel', 'Marketplace', 'Others', 'Service', 'Transportation',
 ];
 
-export const MERCHANTS = SOURCE.flatMap(([official, scale, names], oi) => names.map((merNm, i) => ({
+// [official_merchant, segmen, skala SV per bulan (Rp), daftar [mer_nm, mcc]]
+const SOURCE = [
+  ['Tokopedia', 'Strategic', 9.2e11, [['TOKOPEDIA MARKETPLACE', 'Marketplace'], ['TOKOPEDIA DIGITAL', 'Service']]],
+  ['Shopee', 'Strategic', 8.4e11, [['SHOPEE INDONESIA', 'Marketplace'], ['SHOPEEFOOD', 'F&B']]],
+  ['Traveloka', 'Anchor', 4.6e11, [['TRAVELOKA FLIGHT', 'Transportation'], ['TRAVELOKA HOTEL', 'Hotel']]],
+  ['Blibli', 'Top Retail', 3.1e11, [['BLIBLI.COM', 'Marketplace']]],
+  ['Indomaret', 'Anchor', 5.2e11, [['INDOMARET PUSAT', 'Groceries'], ['INDOMARET POINT', 'F&B']]],
+  ['Alfamart', 'Anchor', 4.8e11, [['ALFAMART PUSAT', 'Groceries'], ['ALFAMIDI', 'Groceries']]],
+  ['Hypermart', 'Top Retail', 1.9e11, [['HYPERMART JAKARTA', 'Groceries'], ['HYPERMART SURABAYA', 'Groceries']]],
+  ['Grand Indonesia', 'Top Retail', 1.4e11, [['GRAND INDONESIA', 'Others']]],
+];
+
+// Merchant rekaan ("Contoh ...") untuk setiap kombinasi Segmen x MCC yang belum ada di SOURCE,
+// supaya semua pilihan filter punya data. Hapus bagian ini saat data asli sudah masuk.
+const hasCombo = (segmen, mcc) => SOURCE.some(([, seg, , names]) => seg === segmen && names.some(([, m]) => m === mcc));
+const FILLER = MERCHANT_SEGMENTS.map(segmen => {
+  const names = MCC_LIST.filter(mcc => !hasCombo(segmen, mcc)).map(mcc => [`CONTOH ${mcc} ${segmen}`.toUpperCase(), mcc]);
+  return [`Contoh ${segmen}`, segmen, names.length * 0.25e11, names];
+});
+const ALL_SOURCE = [...SOURCE, ...FILLER];
+// Porsi SV per MID: merchant utama 70% / 30%, merchant rekaan bervariasi di sekitar rata-rata
+const shareOf = (names, i) => (names.length > 2 ? (0.6 + (i % 5) * 0.2) / names.length : i === 0 ? 0.7 : 0.3);
+
+export const MERCHANTS = ALL_SOURCE.flatMap(([official, segmen, scale, names], oi) => names.map(([merNm, mcc], i) => ({
   mid: `0000${7100210 + oi * 137 + i * 11}`,
   norek: `99900${11020300 + oi * 41017 + i * 523}`,
   cifNo: `9900${40120 + oi * 317}`, // satu CIF per official merchant
   merNm,
   official,
-  scale: scale * (i === 0 ? 0.7 : 0.3),
+  segmen,
+  mcc,
+  scale: scale * shareOf(names, i),
 })));
-export const OFFICIAL_MERCHANTS = SOURCE.map(([official]) => official);
+export const OFFICIAL_MERCHANTS = ALL_SOURCE.map(([official]) => official);
 
 // Contoh merchant dengan MDR khusus (lebih murah dari biaya IRF + SF) -> P/L merchant jadi loss
-const SPECIAL_MDR = { Shopee: 0.75, Blibli: 0.78, Hypermart: 0.72 };
+const SPECIAL_MDR = { Shopee: 0.75, Blibli: 0.78, Hypermart: 0.72, 'Contoh Retail': 0.76 };
 // MDR naik turun antar bulan supaya ada bulan profit & bulan loss
 const mdrWave = (month) => 1 + 0.08 * Math.sin(month * 1.1 + 0.6);
 

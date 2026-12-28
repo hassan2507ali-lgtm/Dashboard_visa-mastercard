@@ -4,7 +4,7 @@ import {
   Line, Bar, ComposedChart, XAxis, YAxis, CartesianGrid,
   Tooltip as RechartsTooltip, ResponsiveContainer, ReferenceLine
 } from 'recharts';
-import { MERCHANT_DB, MERCHANTS, OFFICIAL_MERCHANTS, SEGMENTS } from './merchantData';
+import { MERCHANT_DB, MERCHANTS, OFFICIAL_MERCHANTS, SEGMENTS, MERCHANT_SEGMENTS, MCC_LIST } from './merchantData';
 import { MONTHS_SHORT, buildPeriod, defaultReportSel } from './reportPeriod';
 import { formatAmount, formatPct, CARD, CARD_TITLE } from './reportFormat';
 import { FieldSelect, FieldMultiSelect, InfoRow } from './ReportFields';
@@ -20,7 +20,17 @@ const YEARS = [...new Set(MERCHANT_DB.map(d => d.date.slice(0, 4)))].sort();
 // Periode tetap: Jan s.d. Des tahun berjalan (atau tahun terakhir yang ada datanya)
 const YEAR = String(Math.min(new Date().getFullYear(), Number(YEARS[YEARS.length - 1])));
 const PERIOD = buildPeriod(defaultReportSel(YEAR));
-// Pilihan segmen kosong = semua segmen
+const toOptions = (list) => list.map(v => ({ key: v, label: v }));
+// Segmen & MCC yang tersedia untuk official merchant terpilih, supaya hasil filter tidak pernah kosong
+const availableFor = (merchant) => {
+  const list = MERCHANTS.filter(m => merchant === 'All' || m.official === merchant);
+  return {
+    segmen: MERCHANT_SEGMENTS.filter(v => list.some(m => m.segmen === v)),
+    mcc: MCC_LIST.filter(v => list.some(m => m.mcc === v)),
+  };
+};
+// Pilihan kosong = semua
+const matches = (selected, value) => selected.length === 0 || selected.includes(value);
 const pickSegments = (keys) => (keys.length ? SEGMENTS.filter(s => keys.includes(s.key)) : SEGMENTS);
 const MID_TO_MERCHANT = new Map(MERCHANTS.map(m => [m.mid, m]));
 
@@ -58,6 +68,8 @@ const TOOLTIP_ROWS = [
 
 const ID_COLUMNS = [
   { key: 'official', label: 'Official Merchant' },
+  { key: 'segmen', label: 'Segmen' },
+  { key: 'mcc', label: 'MCC' },
   { key: 'mid', label: 'MID' },
   { key: 'cifNo', label: 'CIF No' },
   { key: 'norek', label: 'No. Rekening' },
@@ -148,9 +160,16 @@ const TOTAL_COL = 'bg-blue-50/50 border-l border-slate-200/80';
 const GROUP_LINE = 'border-l border-slate-200/80';
 
 const MerchantReport = ({ showDetail, detailRef }) => {
-  const [sel, setSel] = useState({ merchant: 'All', segments: [] });
+  const [sel, setSel] = useState({ merchant: 'All', segments: [], segmen: [], mcc: [] });
   const [search, setSearch] = useState('');
   const set = (key) => (v) => setSel(s => ({ ...s, [key]: v }));
+
+  const available = availableFor(sel.merchant);
+  // Ganti merchant: pilihan Segmen / MCC yang tidak dimiliki merchant itu dilepas
+  const setMerchant = (merchant) => setSel(s => {
+    const next = availableFor(merchant);
+    return { ...s, merchant, segmen: s.segmen.filter(v => next.segmen.includes(v)), mcc: s.mcc.filter(v => next.mcc.includes(v)) };
+  });
 
   const segments = pickSegments(sel.segments);
   // Satu segmen terpilih -> kolom Total sama persis dengan segmennya, jadi tidak ditampilkan
@@ -159,7 +178,10 @@ const MerchantReport = ({ showDetail, detailRef }) => {
   const { mainData, charts, details, midCount } = useMemo(() => {
     const shown = pickSegments(sel.segments);
     const segKeys = new Set(shown.map(s => s.key));
-    const db = MERCHANT_DB.filter(d => segKeys.has(d.segment) && (sel.merchant === 'All' || MID_TO_MERCHANT.get(d.mid).official === sel.merchant));
+    const mids = new Set(MERCHANTS
+      .filter(m => (sel.merchant === 'All' || m.official === sel.merchant) && matches(sel.segmen, m.segmen) && matches(sel.mcc, m.mcc))
+      .map(m => m.mid));
+    const db = MERCHANT_DB.filter(d => segKeys.has(d.segment) && mids.has(d.mid));
     const current = db.filter(d => d.date >= PERIOD.start && d.date <= PERIOD.end);
     const byMid = new Map();
     current.forEach(d => { if (!byMid.has(d.mid)) byMid.set(d.mid, []); byMid.get(d.mid).push(d); });
@@ -182,7 +204,8 @@ const MerchantReport = ({ showDetail, detailRef }) => {
       <div>
         <h3 className="font-bold text-[#0f172a] tracking-tight text-[15px]">Laporan Profitabilitas Merchant</h3>
         <p className="text-[12px] text-slate-500 mt-0.5">
-          {sel.merchant === 'All' ? 'Semua merchant' : sel.merchant} – {sel.segments.length === 0 ? 'Semua kategori' : segments.map(s => s.label).join(', ')} · {PERIOD.label}
+          {sel.merchant === 'All' ? 'Semua merchant' : sel.merchant} – {sel.segments.length === 0 ? 'Semua kategori' : segments.map(s => s.label).join(', ')}
+          {sel.segmen.length > 0 && ` – ${sel.segmen.join(', ')}`}{sel.mcc.length > 0 && ` – ${sel.mcc.join(', ')}`} · {PERIOD.label}
         </p>
       </div>
 
@@ -190,9 +213,11 @@ const MerchantReport = ({ showDetail, detailRef }) => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className={CARD}>
           <p className={CARD_TITLE}>Pilihan</p>
-          <div className="grid grid-cols-1 gap-3">
-            <FieldSelect label="Official Merchant" value={sel.merchant} onChange={set('merchant')} options={['All', ...OFFICIAL_MERCHANTS]} />
+          <div className="grid grid-cols-2 gap-3">
+            <FieldSelect label="Official Merchant" value={sel.merchant} onChange={setMerchant} options={['All', ...OFFICIAL_MERCHANTS]} />
             <FieldMultiSelect label="Kategori" value={sel.segments} onChange={set('segments')} options={SEGMENTS} />
+            <FieldMultiSelect label="Segmen" value={sel.segmen} onChange={set('segmen')} options={toOptions(available.segmen)} />
+            <FieldMultiSelect label="MCC" value={sel.mcc} onChange={set('mcc')} options={toOptions(available.mcc)} />
           </div>
         </div>
         <div className={CARD}>

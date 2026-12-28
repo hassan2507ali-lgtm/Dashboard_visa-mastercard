@@ -52,7 +52,7 @@ export const FieldMultiSelect = ({ label, value, onChange, options }) => {
         {open && (
           <>
             <div className="fixed inset-0 z-20" onClick={() => setOpen(false)}></div>
-            <div role="group" aria-label={label} className="absolute z-30 left-0 right-0 top-full mt-1 py-1.5 bg-white border border-slate-200 rounded-lg shadow-lg">
+            <div role="group" aria-label={label} className="absolute z-30 left-0 right-0 top-full mt-1 py-1.5 max-h-72 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg">
               <label className={`${item} border-b border-slate-100`}>
                 <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} className="accent-blue-600" />
                 All

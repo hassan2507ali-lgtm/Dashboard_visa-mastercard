@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
+import SidebarNav from './SidebarNav';
 import { useNavigate } from 'react-router-dom';
 import { 
-  Menu, CreditCard, Book, FileText,
+  Menu, 
   User, ChevronUp, ChevronDown, LogOut, X
 } from 'lucide-react';
 import { 
@@ -695,11 +696,7 @@ const DetailCost = () => {
             <X size={26} strokeWidth={1.5} />
           </button>
 
-          <nav className="flex flex-col gap-8 items-center">
-            <button onClick={() => navigate('/')} className="text-slate-400 hover:text-blue-600 transition-colors" title="Main Dashboard"><CreditCard size={24} strokeWidth={1.5} /></button>
-            <button className="text-blue-600 transition-colors" title="Performance Monitoring"><Book size={24} strokeWidth={1.5} /></button>
-            <button onClick={() => navigate('/detail-billing')} className="text-slate-400 hover:text-blue-600 transition-colors" title="Monitoring fee"><FileText size={24} strokeWidth={1.5} /></button>
-          </nav>
+          <SidebarNav />
         </div>
         
         <div className="flex flex-col gap-4 relative">

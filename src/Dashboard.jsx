@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import SidebarNav from './SidebarNav';
+import SidebarExButton from './SidebarExButton';
 import { 
-  Menu, CreditCard, Book, ShoppingCart, FileText, 
+  Menu, ShoppingCart, 
   User, ChevronUp, ChevronDown, LogOut, Filter, 
   CheckCircle2, AlertTriangle, AlertCircle, Settings, X,
-  CardSim, Table2, Check
+  CardSim, Check
 } from 'lucide-react';
 
 // RECHARTS UNTUK LINE CHART PER PRINCIPAL
@@ -208,8 +209,6 @@ const generateDummyData = () => {
 const DUMMY_DB = applyVisaExcelData(generateDummyData());
 
 const Dashboard = () => {
-  const navigate = useNavigate();
-
   // ==========================================
   // 2. STATE MANAGEMENT 
   // ==========================================
@@ -524,26 +523,12 @@ const Dashboard = () => {
       <aside className={`fixed md:relative z-50 left-0 top-0 h-full bg-transparent md:bg-[#f8fafc] border-none md:border-r border-slate-200/60 transform transition-transform duration-300 ease-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 w-[100px] md:w-[104px] flex flex-col justify-between items-center py-6 sm:py-8 shrink-0`}>
         <div className="bg-white rounded-[2.5rem] flex flex-col items-center py-8 px-4 shadow-[0_8px_30px_rgb(0,0,0,0.12)] md:shadow-sm border border-slate-100/50 md:border-slate-100">
           <button className="md:hidden mb-8 text-slate-400 hover:text-blue-600 transition-colors" onClick={() => setIsMobileMenuOpen(false)}><X size={26} strokeWidth={1.5} /></button>
-          <nav className="flex flex-col gap-8 items-center">
-            <button className="text-blue-600 transition-colors" title="Main Dashboard"><CreditCard size={24} strokeWidth={1.5} /></button>
-            <button onClick={() => navigate('/detail-cost')} className="text-slate-400 hover:text-blue-600 transition-colors" title="Performance Monitoring"><Book size={24} strokeWidth={1.5} /></button>
-            <button onClick={() => navigate('/detail-billing')} className="text-slate-400 hover:text-blue-600 transition-colors" title="Monitoring fee"><FileText size={24} strokeWidth={1.5} /></button>
-          </nav>
+          <SidebarNav />
         </div>
 
         {/* TOMBOL LAPORAN (hanya di halaman Dashboard & periode Accumulative): klik = nyala & laporan muncul, klik lagi = mati & laporan hilang */}
         {isAccumulativeView ? (
-        <button
-          onClick={toggleReport}
-          title={showReport ? 'Sembunyikan Laporan Profitabilitas' : 'Tampilkan Laporan Profitabilitas'}
-          aria-pressed={showReport}
-          className={`group mt-4 mb-auto flex flex-col items-center gap-1 transition-colors ${showReport ? 'text-blue-600' : 'text-slate-400 hover:text-blue-600'}`}
-        >
-          <span className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${showReport ? 'bg-blue-50' : 'group-hover:bg-white'}`}>
-            <Table2 size={24} strokeWidth={1.5} />
-          </span>
-          <span className="text-[10px] font-semibold">EX</span>
-        </button>
+          <SidebarExButton active={showReport} onClick={toggleReport} label="Laporan Profitabilitas" />
         ) : <div className="mb-auto" />}
         <div className="flex flex-col gap-4 relative">
           <div className="relative flex justify-center">

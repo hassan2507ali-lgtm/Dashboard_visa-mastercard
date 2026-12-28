@@ -1,8 +1,9 @@
 import { useState, useMemo } from 'react';
 import ColumnFilter from './ColumnFilter';
-import { useNavigate, useLocation } from 'react-router-dom';
+import SidebarNav from './SidebarNav';
+import { useLocation } from 'react-router-dom';
 import {
-  Menu, CreditCard, Book, FileText, User, ChevronUp, ChevronDown, LogOut,
+  Menu, User, ChevronUp, ChevronDown, LogOut,
   Filter, X, ChevronLeft, ChevronRight, Download, ArrowUp, ArrowDown
 } from 'lucide-react';
 import { downloadCsv, downloadXlsx } from './exportFile';
@@ -55,7 +56,6 @@ const COLUMN_BY_KEY = Object.fromEntries(TABLE_COLUMNS.map(c => [c.key, c]));
 const filterValueOf = (col, row) => String(col.filterValue ? col.filterValue(row) : row[col.key] ?? '');
 
 const DetailBilling = () => {
-  const navigate = useNavigate();
   const location = useLocation();
   // Filter awal bisa dikirim dari halaman lain (mis. klik Top/New Billing di Detail Cost)
   const initialState = location.state?.filters || {};
@@ -188,11 +188,7 @@ const DetailBilling = () => {
             <X size={26} strokeWidth={1.5} />
           </button>
 
-          <nav className="flex flex-col gap-8 items-center">
-            <button onClick={() => navigate('/')} className="text-slate-400 hover:text-blue-600 transition-colors" title="Main Dashboard"><CreditCard size={24} strokeWidth={1.5} /></button>
-            <button onClick={() => navigate('/detail-cost')} className="text-slate-400 hover:text-blue-600 transition-colors" title="Performance Monitoring"><Book size={24} strokeWidth={1.5} /></button>
-            <button className="text-blue-600 transition-colors" title="Monitoring fee"><FileText size={24} strokeWidth={1.5} /></button>
-          </nav>
+          <SidebarNav />
         </div>
         
         <div className="flex flex-col gap-4 relative">

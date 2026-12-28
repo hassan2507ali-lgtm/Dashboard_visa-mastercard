@@ -175,8 +175,8 @@ const INCOME_SECTIONS = [
   { key: 'incomeKurs', title: 'Selisih Kurs', isIncome: true },
   { key: 'incentive', title: 'Insentif', isIncome: true, metricLabel: 'Insentif' },
 ];
-// All = semua grid (Cost lalu Income)
-const SECTIONS_BY_VIEW = { All: [...COST_SECTIONS, ...INCOME_SECTIONS], Cost: COST_SECTIONS, Income: INCOME_SECTIONS };
+// All = semua grid (Income lalu Cost)
+const SECTIONS_BY_VIEW = { All: [...INCOME_SECTIONS, ...COST_SECTIONS], Cost: COST_SECTIONS, Income: INCOME_SECTIONS };
 
 const PRINCIPAL_COLOR = { Visa: '#1e3a8a', Mastercard: '#ea580c' };
 

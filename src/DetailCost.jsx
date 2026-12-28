@@ -121,30 +121,6 @@ const getProductShares = (principal, monthKey) => {
   return productShareCache[cacheKey];
 };
 
-// Komponen Income (sama dengan Dashboard): Interchange Fee & ATM, MDR, Kurs.
-// Urutan = urutan legend & tooltip. Tumpukan bar dari bawah: Kurs (1) -> MDR (2) -> Interchange Fee & ATM (3).
-const INCOME_COMPONENTS = {
-  Visa: [
-    { key: 'incomeInterchange', label: 'Interchange Fee & ATM', color: '#1e3a8a' },
-    { key: 'incomeMdr', label: 'MDR', color: '#6366f1' },
-    { key: 'incomeKurs', label: 'Kurs', color: '#06b6d4' },
-  ],
-  Mastercard: [
-    { key: 'incomeInterchange', label: 'Interchange Fee & ATM', color: '#9a3412' },
-    { key: 'incomeMdr', label: 'MDR', color: '#ea580c' },
-    { key: 'incomeKurs', label: 'Kurs', color: '#f59e0b' },
-  ],
-};
-// Dummy MDR & Kurs per bulan, relatif terhadap Interchange Income (belum ada data asli)
-const incomeFactorCache = {};
-const getIncomeFactors = (principal, monthKey) => {
-  const cacheKey = `${principal}-${monthKey}`;
-  if (!incomeFactorCache[cacheKey]) {
-    incomeFactorCache[cacheKey] = { mdr: 0.25 + Math.random() * 0.15, kurs: 0.3 + Math.random() * 0.2 };
-  }
-  return incomeFactorCache[cacheKey];
-};
-
 // Insentif harian = 10% dari total Cost (Interchange Fee + Service Fee) di tanggal yang sama
 const buildIncentiveItems = (principal) => {
   const byDate = new Map();
@@ -166,20 +142,8 @@ const buildSectionItems = (principal) => ({
   // --- Income ---
   incentive: buildIncentiveItems(principal),
   interchangeIncome: CHART_DB[principal].interchange.map(item => ({ ...item, value: item.income })),
-  totalIncome: CHART_DB[principal].interchange.map(item => {
-    const f = getIncomeFactors(principal, item.monthKey);
-    const incomeInterchange = item.income;
-    const incomeMdr = item.income * f.mdr;
-    const incomeKurs = item.income * f.kurs;
-    return { ...item, incomeInterchange, incomeMdr, incomeKurs, value: incomeInterchange + incomeMdr + incomeKurs };
-  }),
 });
-// Grid Income per komponen (bar tunggal, gaya Interchange Income): value = komponen tsb
-const withIncomeComponents = (sections) => ({
-  ...sections,
-  ...Object.fromEntries(['incomeInterchange', 'incomeMdr', 'incomeKurs'].map(k => [k, sections.totalIncome.map(item => ({ ...item, value: item[k] }))])),
-});
-const SECTION_DB = Object.fromEntries(CHART_PRINCIPALS.map(p => [p, withIncomeComponents(buildSectionItems(p))]));
+const SECTION_DB = Object.fromEntries(CHART_PRINCIPALS.map(p => [p, buildSectionItems(p)]));
 
 // Threshold per grid (AMOUNT Rupiah per bulan, dibandingkan dengan bar amount) — DUMMY, silakan ganti sesuai ketentuan.
 // Hanya untuk Cost: batas MAKSIMAL (amount di atas threshold = melebihi batas).
@@ -192,11 +156,8 @@ const COST_SECTIONS = [
   { key: 'serviceFee', title: 'Service Fee', stacks: SERVICE_FEE_PRODUCTS, threshold: { Visa: 40e9, Mastercard: 80e9 } },
 ];
 const INCOME_SECTIONS = [
-  // 4 grid per principal: Interchange Fee & ATM, MDR, Selisih Kurs, Insentif. Income tidak memakai threshold.
-  // (MDR & Selisih Kurs masih dummy, relatif terhadap Interchange Income)
-  { key: 'incomeInterchange', title: 'Interchange Fee & ATM', isIncome: true },
-  { key: 'incomeMdr', title: 'MDR', isIncome: true },
-  { key: 'incomeKurs', title: 'Selisih Kurs', isIncome: true },
+  // 2 grid per principal: Interchange Fee & ATM, Insentif. Income tidak memakai threshold.
+  { key: 'interchangeIncome', title: 'Interchange Fee & ATM', isIncome: true },
   { key: 'incentive', title: 'Insentif', isIncome: true, metricLabel: 'Insentif' },
 ];
 // All = semua grid (Cost lalu Income)
@@ -287,7 +248,7 @@ const SimpleTooltip = ({ active, payload, label, metricLabel, stacks, ratioLabel
   );
 };
 
-// Grid Interchange / Service Fee (Cost) atau Interchange Income / Total Income (Income):
+// Grid Interchange / Service Fee (Cost) atau Interchange Fee & ATM / Insentif (Income):
 // bar = amount, line = % terhadap Sales Volume
 const SimpleFeeChart = ({ principal, section, chartFilters }) => {
   // Label & arah warna mengikuti jenis grid (bukan filter), supaya benar saat Category = All

@@ -302,7 +302,7 @@ const Dashboard = () => {
 
             <div className="text-center flex-1 px-4 hidden md:block">
               <h2 className="text-white text-lg lg:text-[22px] font-bold tracking-wide">
-                Dashboard Principal Fee eChannel Transaction
+                Dashboard Principal eChannel Transaction
               </h2>
               <p className="text-white text-xs lg:text-[13px] font-normal mt-1 opacity-90 tracking-widest">
                 ELECTRONIC CHANNEL OPERATIONS GROUP

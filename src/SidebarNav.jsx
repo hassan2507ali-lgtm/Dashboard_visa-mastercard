@@ -6,7 +6,7 @@ const NAV_ITEMS = [
   { path: '/', title: 'Main Dashboard', icon: CreditCard },
   { path: '/detail-cost', title: 'Performance Monitoring', icon: Book },
   { path: '/detail-billing', title: 'Monitoring fee', icon: FileText },
-  { path: '/merchant', title: 'Merchant', icon: Store },
+  { path: '/merchant', title: 'Merchant Profitability', icon: Store },
 ];
 
 const SidebarNav = () => {

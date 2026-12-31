@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
-  Line, Bar, LineChart, ComposedChart, XAxis, YAxis, CartesianGrid,
+  Line, Bar, ComposedChart, XAxis, YAxis, CartesianGrid,
   Tooltip as RechartsTooltip, ResponsiveContainer, ReferenceLine, Legend
 } from 'recharts';
 import { MERCHANT_DB, MERCHANTS, OFFICIAL_MERCHANTS, SEGMENTS, MERCHANT_SEGMENTS, MCC_LIST } from './merchantData';
 import { MONTHS, MONTHS_SHORT, buildPeriod, defaultReportSel } from './reportPeriod';
 import { formatAmount, formatPct, CARD, CARD_TITLE } from './reportFormat';
 import { FieldSelect, FieldSearchSelect, FieldMultiSelect, InfoRow } from './ReportFields';
-import { niceStep, yAxisBase } from './chartAxis';
+import { AXIS_INTERVALS, niceStep, yAxisBase, buildPctTicks, buildAmountTicksBelowLine, formatPctTick } from './chartAxis';
 
 // ==========================================
 // PERHITUNGAN
@@ -105,21 +105,30 @@ const renderVal = (row, v) => (row.pct ? formatPct(v) : formatAmount(v));
 const PL_COLORS = { profit: '#22c55e', loss: '#ef4444', withFunding: '#3b82f6', withoutFunding: '#94a3b8' };
 const PL_LEGEND = ['Profit', 'Loss', 'With Funding', 'Without Funding'];
 
-// Line chart nominal (P/L punya chart sendiri: PnlChart). ratioKey = % terhadap Sales Volume
-const LINE_METRICS = [
-  { key: 'salesVolume', label: 'Sales Volume', color: '#1e3a8a' },
-  { key: 'income', label: 'Income', color: '#0d9488', ratioKey: 'incomeRatio' },
-  { key: 'cost', label: 'Cost', color: '#ea580c', ratioKey: 'costRatio', goodWhenDown: true },
+// Bar chart nominal (P/L punya chart sendiri: PnlChart). Gaya & warna sama dengan Main Dashboard.
+// stack = komponen bar bertumpuk, urut dari bawah. ratioKey = garis % terhadap Sales Volume
+const RATIO_COLOR = '#f59e0b';
+const barMetricsFor = (withFunding) => [
+  { key: 'salesVolume', label: 'Sales Volume', stack: [{ key: 'salesVolume', label: 'Sales Volume', color: '#1e3a8a' }] },
+  {
+    key: 'income', label: 'Income', ratioKey: 'incomeRatio', ratioLabel: 'Income to SV',
+    stack: [
+      { key: 'mdr', label: 'MDR', color: '#6366f1' },
+      ...(withFunding ? [{ key: 'funding', label: 'Funding', color: '#06b6d4' }] : []),
+    ],
+  },
+  {
+    key: 'cost', label: 'Cost', ratioKey: 'costRatio', ratioLabel: 'Cost to SV', goodWhenDown: true,
+    stack: [
+      { key: 'sf', label: 'Service Fee', color: '#1e3a8a' },
+      { key: 'irf', label: 'Interchange Fee', color: '#06b6d4' },
+    ],
+  },
 ];
-// Baris tooltip line chart: rincian, total, lalu rasio
-const lineTooltipRows = (metric, withFunding) => {
-  const parts = { income: withFunding ? ['mdr', 'funding'] : ['mdr'], cost: ['irf', 'sf'] }[metric.key] ?? [];
-  return [
-    ...summaryRowsFor(withFunding).filter(r => parts.includes(r.key)),
-    { label: metric.label, key: metric.key },
-    ...(metric.ratioKey ? [{ label: `${metric.label} to Volume`, key: metric.ratioKey, pct: true }] : []),
-  ];
-};
+// Baris tooltip: komponen, total, lalu rasio
+const barTooltipRows = (metric) => (metric.ratioKey
+  ? [...metric.stack, { label: `Total ${metric.label}`, key: metric.key }, { label: metric.ratioLabel, key: metric.ratioKey, pct: true }]
+  : metric.stack);
 
 // Data chart per bulan. Bar = PnL, garis = % margin dengan / tanpa Funding (0% saat loss, sama dengan Dashboard)
 const buildTrend = (items, withFunding) => MONTHS_SHORT.map((name, i) => {
@@ -199,17 +208,27 @@ const ChartCard = ({ title, data, prevYearData, metricKey, ratioKey, goodWhenDow
   );
 };
 
-const MetricLineChart = ({ metric, data, prevYearData, withFunding }) => {
-  const ticks = buildTicks(data.map(d => d[metric.key]));
+const MetricBarChart = ({ metric, data, prevYearData }) => {
+  const values = data.map(d => d[metric.key]);
+  const ratios = metric.ratioKey ? data.map(d => d[metric.ratioKey] ?? 0) : null;
+  // Dengan garis %: kedua sumbu 5 tick sejajar dan bar selalu di bawah garis (sama dengan Main Dashboard)
+  const pctTicks = ratios && buildPctTicks(Math.min(...ratios), Math.max(...ratios));
+  const ticks = ratios ? buildAmountTicksBelowLine(values, ratios, pctTicks) : buildTicks(values);
+  const legend = [...metric.stack.map(c => c.label), metric.ratioLabel];
   return (
     <ChartCard title={metric.label} data={data} prevYearData={prevYearData} metricKey={metric.key} ratioKey={metric.ratioKey} goodWhenDown={metric.goodWhenDown}>
-      <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+      <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+        <CartesianGrid yAxisId="val" strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#64748b' }} dy={5} interval="preserveStartEnd" />
-        <YAxis {...yAxisBase} allowDataOverflow={false} tickMargin={4} width={52} tick={{ fontSize: 10, fill: '#64748b' }} domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tickFormatter={formatTick} />
-        <RechartsTooltip content={<TrendTooltip rows={lineTooltipRows(metric, withFunding)} />} cursor={{ stroke: '#cbd5e1' }} />
-        <Line type="linear" dataKey={metric.key} name={metric.label} stroke={metric.color} strokeWidth={2} dot={{ r: 3, fill: metric.color, strokeWidth: 0 }} activeDot={{ r: 4 }} />
-      </LineChart>
+        <YAxis yAxisId="val" {...yAxisBase} tickMargin={4} width={48} tick={{ fontSize: 10, fill: '#64748b' }} domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tickFormatter={formatTick} />
+        {ratios && <YAxis yAxisId="pct" {...yAxisBase} orientation="right" tickMargin={4} width={40} tick={{ fontSize: 10, fill: RATIO_COLOR, fontWeight: 600 }} domain={[pctTicks[0], pctTicks[AXIS_INTERVALS]]} ticks={pctTicks} tickFormatter={formatPctTick} />}
+        <RechartsTooltip content={<TrendTooltip rows={barTooltipRows(metric)} />} cursor={{ fill: '#f8fafc' }} />
+        <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} itemSorter={(item) => legend.indexOf(item.value)} />
+        {metric.stack.map((c, i) => (
+          <Bar key={c.key} yAxisId="val" dataKey={c.key} name={c.label} stackId="stack" fill={c.color} radius={i === metric.stack.length - 1 ? [3, 3, 0, 0] : 0} maxBarSize={40} />
+        ))}
+        {ratios && <Line yAxisId="pct" type="linear" dataKey={metric.ratioKey} name={metric.ratioLabel} stroke={RATIO_COLOR} strokeWidth={2} dot={{ r: 3, fill: RATIO_COLOR, strokeWidth: 0 }} activeDot={{ r: 4 }} />}
+      </ComposedChart>
     </ChartCard>
   );
 };
@@ -350,7 +369,7 @@ const MerchantReport = ({ showDetail, detailRef }) => {
       <div className="mt-2">
         <h3 className="font-bold text-[#0f172a] tracking-tight text-[15px] mb-3">{sel.segments.length === 0 ? 'Semua Kategori' : segments.map(s => s.label).join(' + ')}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {LINE_METRICS.map(m => <MetricLineChart key={m.key} metric={m} data={trend} prevYearData={prevYearTrend} withFunding={withFunding} />)}
+          {barMetricsFor(withFunding).map(m => <MetricBarChart key={m.key} metric={m} data={trend} prevYearData={prevYearTrend} />)}
           <PnlChart data={trend} prevYearData={prevYearTrend} withFunding={withFunding} />
         </div>
       </div>
@@ -361,7 +380,7 @@ const MerchantReport = ({ showDetail, detailRef }) => {
           <table className={`w-full border-collapse table-fixed text-[13px] ${columns.length > 1 ? 'min-w-[860px]' : ''}`}>
             <thead className="bg-[#f8fafc]">
               <tr className="border-b border-slate-200/80">
-                <th className={`${TH} py-3.5 pl-5 text-left ${columns.length > 1 ? 'w-[22%]' : 'w-1/2'}`}>Total</th>
+                <th className={`${TH} py-3.5 pl-5 text-left ${columns.length > 1 ? 'w-[22%]' : 'w-1/2'}`}>Jenis</th>
                 {columns.map(c => <th key={c.key} className={`${TH} py-3.5 pr-5 text-right ${c.key === 'Total' ? TOTAL_COL : ''}`}>{c.label}</th>)}
               </tr>
             </thead>

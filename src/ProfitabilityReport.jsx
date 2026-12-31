@@ -6,7 +6,7 @@ import { FieldSelect, InfoRow } from './ReportFields';
 
 // ==========================================
 // LAPORAN PROFITABILITAS PRINCIPAL
-// Pilihan, Informasi Periode, dan tabel Segmen (Domestic / Int'l / Total + Δ)
+// Pilihan, Informasi Periode, dan tabel Jenis (Domestic / Int'l / Total + Δ)
 // ==========================================
 
 const PRODUCT_OPTIONS = ['All', 'Credit Card', 'Debit Card', 'Acquiring'];
@@ -66,7 +66,7 @@ const aggregate = (db, { principal, product, start, end }) => {
   return out;
 };
 
-// Baris tabel Segmen (sesuai format laporan)
+// Baris tabel Jenis (sesuai format laporan)
 const ROWS = [
   { label: 'Sales Volume (off us)', key: 'sv', bold: true },
   { label: 'Income', key: 'income', bold: true },
@@ -159,13 +159,13 @@ const ProfitabilityReport = ({ db, sel, onChange }) => {
         </div>
       </div>
 
-      {/* Tabel Segmen */}
+      {/* Tabel Jenis */}
       <div className="bg-white rounded-2xl border border-slate-200/60 shadow-sm overflow-hidden">
         <div className="w-full overflow-x-auto">
           <table className="w-full border-collapse min-w-[1100px] text-[12px]">
             <thead className="bg-[#f8fafc]">
               <tr className="border-b border-slate-200/80">
-                <th rowSpan={2} className={`${th} text-left w-[230px]`}>Segmen</th>
+                <th rowSpan={2} className={`${th} text-left w-[230px]`}>Jenis</th>
                 <th colSpan={columns.length} className={`${th} text-center text-[#1e3a8a] border-l border-slate-200/80`}>{mainPeriod.label}</th>
                 {compPeriods.map((p, i) => <th key={i} colSpan={columns.length + 1} className={`${th} text-center border-l border-slate-200/80`}>vs {p.label}</th>)}
               </tr>
